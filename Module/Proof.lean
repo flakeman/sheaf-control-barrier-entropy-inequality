@@ -1,0 +1,4 @@
+-- Please provide Challenge.lean, including its theorem statements and definitions.
+-- The supplied Proof.lean contains no theorem or proof to repair.
+-- The reported error means Lean cannot locate the Proof module; it does not
+-- identify a failing proof.
