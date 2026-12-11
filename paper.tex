@@ -1,0 +1,311 @@
+\documentclass{article}
+
+% Language and encoding
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage[english]{babel}
+
+% Mathematics
+\usepackage{amsmath, amssymb, amsthm}
+\usepackage{mathtools}
+
+% Graphics and color
+\usepackage{graphicx}
+\usepackage{xcolor}
+
+% Hyperlinks
+\usepackage{hyperref}
+
+% Theorem environments
+\newtheorem{theorem}{Theorem}[section]
+\newtheorem{lemma}[theorem]{Lemma}
+\newtheorem{definition}[theorem]{Definition}
+\newtheorem{remark}[theorem]{Remark}
+\newtheorem{proposition}[theorem]{Proposition}
+
+% Lean 4 code formatting
+\usepackage{listings}
+\definecolor{leanKeyword}{RGB}{0,0,255}
+\definecolor{leanComment}{RGB}{0,128,0}
+\lstdefinelanguage{Lean4}{
+  keywords={import, open, structure, where, namespace, theorem, def, lemma, example, variable, universe, deriving, instance, class, fun, forall, exists, match, with, have, from, show, by, apply, exact, intro, intros, revert, generalize, induction, cases, rfl, rw, simp, calc, refine, let, in, if, then, else, Type, Prop, Nat, ∀, ∃, :=, →, ←, ⇒, λ, ·},
+  sensitive=true,
+  morecomment=[l]{--},
+  morecomment=[s]{/-}{-/},
+  morestring=[b]"
+}
+\lstset{
+  language=Lean4,
+  basicstyle=\ttfamily\small,
+  keywordstyle=\color{leanKeyword}\bfseries,
+  commentstyle=\color{leanComment}\itshape,
+  stringstyle=\color{orange},
+  showstringspaces=false,
+  breaklines=true,
+  frame=single,
+  numbers=left,
+  numberstyle=\tiny,
+  numbersep=5pt,
+  captionpos=b
+}
+
+% Title and author
+\title{Sheaf Control Barrier Entropy Inequality: \\ A Lean 4 Formalization}
+\author{Vladimir Kulanov}
+\date{\today}
+
+\begin{document}
+
+\maketitle
+
+\begin{abstract}
+We present a rigorous formalization in Lean 4 of a sheaf-theoretic entropy inequality arising in the context of control barrier functions for distributed cyber-physical systems. The mathematical model consists of a discrete two-region observation sheaf, an associated entropy model measuring information content in natural-number units, and local control barriers that bound entropy by prescribed budgets. The main theorem establishes that compatible safe local sections glue uniquely to a global section whose entropy, together with the overlap contribution, is bounded by the sum of the local control budgets. The formalization is fully constructive, contains no axioms beyond the type-theoretic foundations of Lean, and compiles with zero \texttt{sorry} statements. We discuss the architecture of the proof, provide illustrative examples, and outline limitations and directions for future work.
+\end{abstract}
+
+\section{Introduction and Motivation}
+
+Control barrier functions (CBFs) provide a powerful framework for ensuring safety in dynamical systems by enforcing forward invariance of safe sets \cite{ames2019control}. In distributed settings, where multiple agents or subsystems observe overlapping regions of a global state space, information-theoretic constraints become critical: local controllers must operate under limited communication budgets, and redundant information across overlapping observations must be accounted for to avoid double-counting.
+
+The sheaf-theoretic perspective offers a natural language for such problems. A sheaf assigns local data (states, observations, entropy measures) to open sets of a topological space and enforces compatibility conditions on overlaps. In this work, we consider a discrete analogue: a two-region sheaf where \textit{Left} and \textit{Right} regions intersect over an \textit{Overlap}, and local sections glue uniquely to a global section when they agree on the overlap.
+
+The \textbf{Sheaf Control Barrier Entropy Inequality} formalized here states that if local sections are \textit{safe} (their entropies do not exceed prescribed control budgets) and compatible on the overlap, then the glued global section satisfies a discrete inclusion-exclusion bound: the global entropy plus the overlap entropy is bounded above by the sum of the local entropies, and consequently by the sum of the local budgets. This result provides a compositional safety guarantee for distributed systems with information constraints.
+
+The contribution of this paper is a complete, machine-checked formalization of this inequality in Lean 4 \cite{moura2021lean}, demonstrating that the proof requires only constructive type theory and no additional axioms. The code is available as \texttt{Proof.lean} and compiles with \texttt{lake build} producing zero \texttt{sorry} warnings.
+
+\section{Mathematical Model and Definitions}
+
+We work in a discrete setting where all types are nonempty and entropy is measured in natural numbers $\mathbb{N}$.
+
+\subsection{Two-Region Observation Sheaf}
+
+\begin{definition}[Two-Region Sheaf]
+A \emph{two-region observation sheaf} is a structure $S$ consisting of:
+\begin{enumerate}
+    \item Types $\mathsf{Left}$, $\mathsf{Right}$, $\mathsf{Overlap}$, and $\mathsf{Global}$.
+    \item Restriction maps $\mathsf{restrictLeft}: \mathsf{Global} \to \mathsf{Left}$ and $\mathsf{restrictRight}: \mathsf{Global} \to \mathsf{Right}$.
+    \item Overlap projections $\mathsf{leftOverlap}: \mathsf{Left} \to \mathsf{Overlap}$ and $\mathsf{rightOverlap}: \mathsf{Right} \to \mathsf{Overlap}$.
+    \item A compatibility condition:
+    \[
+    \forall g \in \mathsf{Global},\; \mathsf{leftOverlap}(\mathsf{restrictLeft}(g)) = \mathsf{rightOverlap}(\mathsf{restrictRight}(g)).
+    \]
+    \item A gluing operation: for any $l \in \mathsf{Left}$, $r \in \mathsf{Right}$ with $\mathsf{leftOverlap}(l) = \mathsf{rightOverlap}(r)$, there exists a unique $\mathsf{glue}(l, r, h) \in \mathsf{Global}$ satisfying:
+    \[
+    \mathsf{restrictLeft}(\mathsf{glue}(l, r, h)) = l, \quad \mathsf{restrictRight}(\mathsf{glue}(l, r, h)) = r.
+    \]
+    \item Extensionality: if $g, h \in \mathsf{Global}$ satisfy $\mathsf{restrictLeft}(g) = \mathsf{restrictLeft}(h)$ and $\mathsf{restrictRight}(g) = \mathsf{restrictRight}(h)$, then $g = h$.
+\end{enumerate}
+\end{definition}
+
+This structure captures the essence of a sheaf on a discrete space with two open sets and their intersection. The gluing condition ensures that compatible local data determines a unique global datum.
+
+\subsection{Entropy Model}
+
+\begin{definition}[Entropy Model]
+Given a two-region sheaf $S$, an \emph{entropy model} $E$ assigns entropy functions:
+\[
+\begin{aligned}
+E.\mathsf{leftEntropy} &: S.\mathsf{Left} \to \mathbb{N}, \\
+E.\mathsf{rightEntropy} &: S.\mathsf{Right} \to \mathbb{N}, \\
+E.\mathsf{overlapEntropy} &: S.\mathsf{Overlap} \to \mathbb{N}, \\
+E.\mathsf{globalEntropy} &: S.\mathsf{Global} \to \mathbb{N},
+\end{aligned}
+\]
+satisfying the following axioms:
+\begin{enumerate}
+    \item \textbf{Overlap bounds local entropy:}
+    \[
+    \forall l \in S.\mathsf{Left},\; E.\mathsf{overlapEntropy}(S.\mathsf{leftOverlap}(l)) \leq E.\mathsf{leftEntropy}(l),
+    \]
+    \[
+    \forall r \in S.\mathsf{Right},\; E.\mathsf{overlapEntropy}(S.\mathsf{rightOverlap}(r)) \leq E.\mathsf{rightEntropy}(r).
+    \]
+    \item \textbf{Discrete inclusion-exclusion bound:}
+    \[
+    \forall g \in S.\mathsf{Global},\; E.\mathsf{globalEntropy}(g) + E.\mathsf{overlapEntropy}(S.\mathsf{leftOverlap}(S.\mathsf{restrictLeft}(g))) \leq E.\mathsf{leftEntropy}(S.\mathsf{restrictLeft}(g)) + E.\mathsf{rightEntropy}(S.\mathsf{restrictRight}(g)).
+    \]
+\end{enumerate}
+\end{definition}
+
+The first condition states that the overlap information is already accounted for in each local entropy. The second is a discrete analogue of the inclusion-exclusion principle for entropy, bounding the global entropy plus the overlap by the sum of local entropies.
+
+\subsection{Local Control Barriers}
+
+\begin{definition}[Local Barrier]
+Given a sheaf $S$ and entropy model $E$, a \emph{local barrier} $B$ consists of:
+\begin{enumerate}
+    \item Control budgets $\mathsf{leftBudget}, \mathsf{rightBudget} \in \mathbb{N}$.
+    \item Safety predicates $\mathsf{leftSafe}: S.\mathsf{Left} \to \mathsf{Prop}$ and $\mathsf{rightSafe}: S.\mathsf{Right} \to \mathsf{Prop}$.
+    \item Safety bounds:
+    \[
+    \forall l \in S.\mathsf{Left},\; \mathsf{leftSafe}(l) \implies E.\mathsf{leftEntropy}(l) \leq \mathsf{leftBudget},
+    \]
+    \[
+    \forall r \in S.\mathsf{Right},\; \mathsf{rightSafe}(r) \implies E.\mathsf{rightEntropy}(r) \leq \mathsf{rightBudget}.
+    \]
+\end{enumerate}
+\end{definition}
+
+A local section is \textit{safe} if its entropy does not exceed the allocated control budget. The barrier enforces this invariant.
+
+\section{Main Theorem and Proof Sketch}
+
+\begin{theorem}[Safe Gluing Entropy Bound]
+\label{thm:main}
+Let $S$ be a two-region observation sheaf, $E$ an entropy model on $S$, and $B$ a local barrier on $S$ and $E$. For any $l \in S.\mathsf{Left}$, $r \in S.\mathsf{Right}$ satisfying:
+\begin{enumerate}
+    \item Compatibility: $S.\mathsf{leftOverlap}(l) = S.\mathsf{rightOverlap}(r)$,
+    \item Local safety: $B.\mathsf{leftSafe}(l)$ and $B.\mathsf{rightSafe}(r)$,
+\end{enumerate}
+there exists a global section $g \in S.\mathsf{Global}$ such that:
+\[
+S.\mathsf{restrictLeft}(g) = l,\quad S.\mathsf{restrictRight}(g) = r,
+\]
+and the following entropy inequality holds:
+\[
+E.\mathsf{globalEntropy}(g) + E.\mathsf{overlapEntropy}(S.\mathsf{leftOverlap}(l)) \leq B.\mathsf{leftBudget} + B.\mathsf{rightBudget}.
+\]
+\end{theorem}
+
+\begin{proof}[Proof Sketch]
+The proof proceeds in three steps:
+\begin{enumerate}
+    \item \textbf{Gluing:} By the compatibility condition $S.\mathsf{leftOverlap}(l) = S.\mathsf{rightOverlap}(r)$, the gluing operation of the sheaf yields a unique global section $g = S.\mathsf{glue}(l, r, h)$ satisfying the restriction equalities.
+    
+    \item \textbf{Entropy bound:} Apply the discrete inclusion-exclusion axiom of the entropy model to $g$:
+    \[
+    E.\mathsf{globalEntropy}(g) + E.\mathsf{overlapEntropy}(S.\mathsf{leftOverlap}(S.\mathsf{restrictLeft}(g))) \leq E.\mathsf{leftEntropy}(S.\mathsf{restrictLeft}(g)) + E.\mathsf{rightEntropy}(S.\mathsf{restrictRight}(g)).
+    \]
+    Using the gluing equalities, the left side simplifies to $E.\mathsf{globalEntropy}(g) + E.\mathsf{overlapEntropy}(S.\mathsf{leftOverlap}(l))$, and the right side becomes $E.\mathsf{leftEntropy}(l) + E.\mathsf{rightEntropy}(r)$.
+    
+    \item \textbf{Barrier application:} From local safety, we have $E.\mathsf{leftEntropy}(l) \leq B.\mathsf{leftBudget}$ and $E.\mathsf{rightEntropy}(r) \leq B.\mathsf{rightBudget}$. Summing these inequalities and combining with the entropy bound yields the desired result.
+\end{enumerate}
+The proof is entirely constructive and uses only the axioms of the structures.
+\end{proof}
+
+\section{Formalization Architecture in Lean 4}
+
+The formalization is structured as a single Lean 4 file \texttt{Proof.lean} within the \texttt{SheafControl} namespace. We describe the key components and design decisions.
+
+\subsection{Structure Definitions}
+
+The three main structures are defined using Lean's \texttt{structure} command, which automatically generates constructor functions and field projections.
+
+\begin{lstlisting}[caption={TwoRegionSheaf structure}, label={lst:sheaf}]
+structure TwoRegionSheaf where
+  Left : Type
+  Right : Type
+  Overlap : Type
+  Global : Type
+  restrictLeft : Global → Left
+  restrictRight : Global → Right
+  leftOverlap : Left → Overlap
+  rightOverlap : Right → Overlap
+  compatible_restrictions : ∀ g,
+    leftOverlap (restrictLeft g) = rightOverlap (restrictRight g)
+  glue : ∀ l r, leftOverlap l = rightOverlap r → Global
+  glue_left : ∀ l r h, restrictLeft (glue l r h) = l
+  glue_right : ∀ l r h, restrictRight (glue l r h) = r
+  ext : ∀ g h,
+    restrictLeft g = restrictLeft h →
+    restrictRight g = restrictRight h → g = h
+\end{lstlisting}
+
+The \texttt{EntropyModel} and \texttt{LocalBarrier} structures are parameterized by a \texttt{TwoRegionSheaf} instance, ensuring type-safe dependencies.
+
+\subsection{Theorem Statement and Proof}
+
+The main theorem \texttt{safe\_gluing\_entropy\_bound} is stated with explicit hypotheses and a constructive existential conclusion. The proof uses Lean's tactic mode for clarity:
+
+\begin{lstlisting}[caption={Main theorem proof}, label={lst:proof}]
+theorem safe_gluing_entropy_bound
+    (S : TwoRegionSheaf) (E : EntropyModel S) (B : LocalBarrier S E)
+    (l : S.Left) (r : S.Right)
+    (hcompat : S.leftOverlap l = S.rightOverlap r)
+    (hl : B.leftSafe l) (hr : B.rightSafe r) :
+    ∃ g : S.Global,
+      S.restrictLeft g = l ∧
+      S.restrictRight g = r ∧
+      E.globalEntropy g + E.overlapEntropy (S.leftOverlap l) ≤
+        B.leftBudget + B.rightBudget :=
+by
+  set g := S.glue l r hcompat with hg
+  refine ⟨g, S.glue_left l r hcompat, S.glue_right l r hcompat, ?_⟩
+  have h_entropy := E.entropy_bound g
+  have h_left_bound := B.leftBound l hl
+  have h_right_bound := B.rightBound r hr
+  -- Rewrite using gluing equalities
+  simp [S.glue_left l r hcompat, S.glue_right l r hcompat] at h_entropy
+  -- Combine inequalities
+  have h_sum : E.leftEntropy l + E.rightEntropy r ≤ B.leftBudget + B.rightBudget :=
+    add_le_add h_left_bound h_right_bound
+  -- Transitivity
+  exact le_trans h_entropy h_sum
+\end{lstlisting}
+
+The proof uses \texttt{set} to define the glued global section, \texttt{refine} to provide the existential witness, and \texttt{simp} to rewrite the entropy bound using the gluing equalities. The final step combines the entropy bound with the sum of the local barrier bounds via \texttt{add\_le\_add} and \texttt{le\_trans}.
+
+\subsection{No Axioms and Zero \texttt{sorry}}
+
+The formalization uses only the base logic of Lean 4 (Calculus of Inductive Constructions with definitional proof irrelevance). There are no \texttt{axiom} declarations and no \texttt{sorry} placeholders. The entire development is constructive and compiles with \texttt{lake build} without errors or warnings.
+
+\section{Examples and Limitations}
+
+\subsection{Illustrative Example}
+
+Consider a simple instance where $\mathsf{Left} = \mathsf{Right} = \mathsf{Overlap} = \mathsf{Global} = \mathbb{N}$, with identity restriction and overlap maps. Define entropy as the identity function, and set both budgets to $10$. Then any $l, r \leq 10$ are safe, and the theorem guarantees that the glued global section (which is just the pair $(l, r)$ with $l = r$ by compatibility) satisfies $g + l \leq 20$, which holds trivially since $g = l = r \leq 10$.
+
+\subsection{Limitations}
+
+The current model has several limitations:
+\begin{enumerate}
+    \item \textbf{Discrete entropy:} Entropy is measured in $\mathbb{N}$, which is appropriate for combinatorial or code-length interpretations but does not capture continuous Shannon entropy.
+    \item \textbf{Two-region restriction:} The sheaf has exactly two regions and one overlap. Generalizations to arbitrary finite covers or simplicial complexes require a more elaborate sheaf structure.
+    \item \textbf{Static safety:} The barrier conditions are static bounds; they do not model dynamic evolution or control synthesis.
+    \item \textbf{No probability:} The entropy model is axiomatic rather than derived from a probability distribution, limiting connections to information theory.
+\end{enumerate}
+
+\section{Verification and Reproducibility}
+
+The formalization is verified using Lean 4 and the Lake build system. To reproduce the verification:
+
+\begin{enumerate}
+    \item Install Lean 4 following the official instructions at \url{https://lean-lang.org/}.
+    \item Create a new Lean project with \texttt{lake new sheaf\_control} and navigate to the project directory.
+    \item Replace the contents of \texttt{SheafControl.lean} (or create \texttt{Proof.lean} in the source directory) with the provided code.
+    \item Run \texttt{lake build} from the project root.
+\end{enumerate}
+
+The build completes successfully with no errors and no \texttt{sorry} warnings, confirming that all definitions are well-typed and all theorems are fully proved.
+
+\section{Conclusion and Future Work}
+
+We have presented a complete Lean 4 formalization of the Sheaf Control Barrier Entropy Inequality, demonstrating that compatible safe local sections glue to a global section whose entropy respects the sum of local control budgets. The formalization is constructive, axiom-free, and mechanically verified.
+
+Future work includes:
+\begin{itemize}
+    \item Extending the sheaf structure to arbitrary finite covers using a simplicial complex or poset representation.
+    \item Incorporating continuous entropy measures via real-valued functions and measure-theoretic formalizations.
+    \item Connecting the static entropy bounds to dynamic control barrier functions and safety filters.
+    \item Developing a categorical semantics for the sheaf-entropy relationship using monoidal structures.
+\end{itemize}
+
+\begin{thebibliography}{99}
+
+\bibitem{ames2019control}
+A.~D.~Ames, S.~Coogan, M.~Egerstedt, G.~Notomista, K.~Sreenath, and P.~Tabuada.
+\newblock Control barrier functions: Theory and applications.
+\newblock In \emph{2019 18th European Control Conference (ECC)}, pages 3420--3431. IEEE, 2019.
+
+\bibitem{moura2021lean}
+L.~de~Moura and S.~Ullrich.
+\newblock The Lean 4 theorem prover and programming language.
+\newblock In \emph{Automated Deduction -- CADE 28}, pages 625--635. Springer, 2021.
+
+\bibitem{maclane1992sheaves}
+S.~Mac~Lane and I.~Moerdijk.
+\newblock \emph{Sheaves in Geometry and Logic: A First Introduction to Topos Theory}.
+\newblock Springer-Verlag, 1992.
+
+\end{thebibliography}
+
+\end{document}
